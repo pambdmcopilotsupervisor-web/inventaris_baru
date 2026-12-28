@@ -18,13 +18,15 @@ interface DataTableProps<T> {
   columns: Column<T>[]
   searchable?: boolean
   searchKeys?: string[]
+  searchPlaceholder?: string
   actions?: (row: T) => React.ReactNode
   loading?: boolean
   emptyMessage?: string
 }
 
 export function DataTable<T extends Record<string, unknown>>({
-  data, columns, searchable = true, searchKeys = [], actions, loading = false, emptyMessage = "Tidak ada data",
+  data, columns, searchable = true, searchKeys = [], searchPlaceholder = "Cari data...",
+  actions, loading = false, emptyMessage = "Tidak ada data",
 }: DataTableProps<T>) {
   const [search, setSearch] = useState("")
   const [page, setPage] = useState(1)
@@ -43,7 +45,7 @@ export function DataTable<T extends Record<string, unknown>>({
         <div className="relative max-w-xs">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5" style={{ color: "var(--text-subtle)" }} />
           <Input
-            placeholder="Cari data..."
+            placeholder={searchPlaceholder}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1) }}
             className="pl-9 h-8 text-sm"

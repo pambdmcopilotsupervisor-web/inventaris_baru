@@ -145,6 +145,11 @@ export default function PembayaranKendaraanPage() {
 
   // Filter by jenis
   const filteredList = jenisFilter ? list.filter(p => p.jenis_pembayaran === jenisFilter) : list
+  const tableRows = filteredList.map(p => ({
+    ...p,
+    plat: p.data_r2r4s?.plat,
+    nm_brg: p.data_r2r4s?.nm_brg,
+  }))
   const totalBiaya   = filteredList.reduce((s, p) => s + Number(p.biaya), 0)
 
   /* ── Columns (sesuai Filament table) ────────────────────────── */
@@ -253,10 +258,12 @@ export default function PembayaranKendaraanPage() {
 
       {/* Table */}
       <DataTable
-        data={filteredList as any} columns={columns as any}
-        searchKeys={["jenis_pembayaran"]} loading={loading}
+        data={tableRows} columns={columns}
+        searchKeys={["plat", "nm_brg"]}
+        searchPlaceholder="Cari plat atau nama kendaraan..."
+        loading={loading}
         emptyMessage="Tidak ada data pembayaran"
-        actions={(row: any) => (
+        actions={(row) => (
           canDeleteData ? (
             <Button variant="ghost" size="icon" className="h-7 w-7" style={{ color: "var(--danger)" }}
               onClick={() => { setSelected(row); setDeleteOpen(true) }}>
