@@ -9,13 +9,15 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { TextField, SelectField, TextareaField, FormField } from "@/components/ui/form-field"
 import { Plus, Trash2, RefreshCw, Search, AlertTriangle, CheckCircle } from "lucide-react"
 import { formatDate, formatCurrency } from "@/lib/utils"
+import { VehicleRecapButton } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useCrud } from "@/hooks/useCrud"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
 
 /* ── Types ─────────────────────────────────────────────────────── */
-interface Pembayaran {
+interface Pembayaran extends Record<string, unknown> {
   id: number; data_r2r4_id: number
   jenis_pembayaran: string; tanggal_pembayaran: string
   biaya: number; jatuh_tempo_berikutnya: string | null; keterangan: string | null
@@ -60,6 +62,7 @@ export default function PembayaranKendaraanPage() {
   const { data, loading, refetch } = useApi<Pembayaran[]>("/api/pembayaran-kendaraan")
   const { data: allKendaraans }    = useApi<Kendaraan[]>("/api/kendaraan")
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
   const { remove, deleting } = useCrud<Pembayaran>({ apiPath: "/api/pembayaran-kendaraan", onSuccess: refetch })
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
@@ -145,11 +148,6 @@ export default function PembayaranKendaraanPage() {
 
   // Filter by jenis
   const filteredList = jenisFilter ? list.filter(p => p.jenis_pembayaran === jenisFilter) : list
-  const tableRows = filteredList.map(p => ({
-    ...p,
-    plat: p.data_r2r4s?.plat,
-    nm_brg: p.data_r2r4s?.nm_brg,
-  }))
   const totalBiaya   = filteredList.reduce((s, p) => s + Number(p.biaya), 0)
 
   /* ── Columns (sesuai Filament table) ────────────────────────── */
@@ -219,8 +217,9 @@ export default function PembayaranKendaraanPage() {
             Kelola riwayat pembayaran pajak tahunan, STNK, dan KIR kendaraan
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <VehicleRecapButton kind="pembayaran-kendaraan" rows={list} initialSearch={tableSearch} initialCategory={jenisFilter} disabled={loading || !data} />
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Tambah Pembayaran</Button>}
         </div>
       </div>
@@ -258,8 +257,8 @@ export default function PembayaranKendaraanPage() {
 
       {/* Table */}
       <DataTable
-        data={tableRows} columns={columns}
-        searchKeys={["plat", "nm_brg"]}
+        data={filteredList} columns={columns}
+        searchKeys={recapOptions["pembayaran-kendaraan"].searchKeys} onSearchChange={setTableSearch}
         searchPlaceholder="Cari plat atau nama kendaraan..."
         loading={loading}
         emptyMessage="Tidak ada data pembayaran"

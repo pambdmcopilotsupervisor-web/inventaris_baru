@@ -14,8 +14,8 @@ import { useCrud } from "@/hooks/useCrud"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
 import type { MutasiAsetRow as MutasiAset } from "@/lib/mutasi-aset"
-import { mutasiSearchKeys } from "@/lib/mutasi-aset-filters"
-import { MutasiReportModal } from "./mutasi-report-modal"
+import { AsetRecapModal } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 
 /* ── Types ─────────────────────────────────────────────────────── */
 interface Asset {
@@ -278,7 +278,7 @@ export default function MutasiAsetPage() {
       <DataTable
         data={list}
         columns={columns}
-        searchKeys={mutasiSearchKeys}
+        searchKeys={recapOptions["mutasi-aset"].searchKeys}
         onSearchChange={setTableSearch}
         loading={loading}
         actions={row => (
@@ -304,7 +304,7 @@ export default function MutasiAsetPage() {
       />
 
       {reportOpen && (
-        <MutasiReportModal rows={list} initialSearch={tableSearch} onClose={() => setReportOpen(false)} />
+        <AsetRecapModal kind="mutasi-aset" rows={list} initialSearch={tableSearch} onClose={() => setReportOpen(false)} />
       )}
 
       {/* ── Create / Edit Modal ────────────────────────────────── */}

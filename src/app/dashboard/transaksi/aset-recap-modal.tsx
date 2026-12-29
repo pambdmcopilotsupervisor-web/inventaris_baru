@@ -3,18 +3,34 @@
 import { useState } from "react"
 import { Download, FileSpreadsheet, FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { TextField } from "@/components/ui/form-field"
+import { SelectField, TextField } from "@/components/ui/form-field"
 import { Modal } from "@/components/ui/modal"
-import type { MutasiAsetRow } from "@/lib/mutasi-aset"
-import { countMutasiAssets, filterMutasiAset } from "@/lib/mutasi-aset-filters"
+import { countRecapVehicles, filterAsetRecap, recapCategories, recapOptions, type RecapKind } from "@/lib/aset-recap-filters"
 
 interface Props {
-  rows: MutasiAsetRow[]
+  kind: RecapKind
+  rows: Record<string, unknown>[]
+  initialCategory?: string
   initialSearch: string
   onClose: () => void
 }
 
-export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
+export function VehicleRecapButton({ disabled, ...props }: Omit<Props, "onClose"> & { disabled: boolean }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="outline" size="sm" disabled={disabled} onClick={() => setOpen(true)}>
+        <FileText className="h-3.5 w-3.5" /> Cetak Rekapan
+      </Button>
+      {open && <AsetRecapModal {...props} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+export function AsetRecapModal({ kind, rows, initialSearch, initialCategory = "", onClose }: Props) {
+  const options = recapOptions[kind]
+  const categoryOptions = recapCategories[kind]
+  const [category, setCategory] = useState(initialCategory)
   const [search, setSearch] = useState(initialSearch)
   const [start, setStart] = useState("")
   const [end, setEnd] = useState("")
@@ -22,7 +38,9 @@ export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const invalidDates = Boolean(start && end && start > end)
-  const matches = filterMutasiAset(rows, search, start, end)
+  const matches = filterAsetRecap(kind, rows, search, start, end, category)
+  const vehicleReport = kind === "kontrak" || kind.endsWith("-kendaraan")
+  const uniqueCount = vehicleReport ? countRecapVehicles(matches) : new Set(matches.map(row => row.asset_id)).size
 
   async function download() {
     setLoading(true)
@@ -32,15 +50,16 @@ export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
       if (start) params.set("start", start)
       if (end) params.set("end", end)
       if (search) params.set("search", search)
-      const response = await fetch(`/api/laporan/mutasi-aset?${params}`)
+      if (category) params.set("category", category)
+      const response = await fetch(`/api/laporan/${kind}?${params}`)
       if (!response.ok) {
         const body = await response.json().catch(() => null)
-        throw new Error(body?.error || "Gagal mengunduh rekapan mutasi aset.")
+        throw new Error(body?.error || "Gagal mengunduh rekapan.")
       }
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement("a")
       link.href = url
-      link.download = `Rekap_Mutasi_Aset.${format === "pdf" ? "pdf" : "xlsx"}`
+      link.download = `${options.filename}.${format === "pdf" ? "pdf" : "xlsx"}`
       document.body.appendChild(link)
       link.click()
       link.remove()
@@ -54,8 +73,10 @@ export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Cetak Rekapan Mutasi Aset"
-      description="Kosongkan tanggal untuk menyertakan seluruh periode."
+    <Modal open onClose={onClose} title={`Cetak Rekapan ${options.title}`}
+      description={kind === "kontrak"
+        ? "Mencakup kontrak yang berlaku selama sebagian atau seluruh periode pilihan. Kosongkan tanggal untuk semua periode."
+        : "Kosongkan tanggal untuk menyertakan seluruh periode."}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>Batal</Button>
@@ -72,7 +93,12 @@ export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
           <TextField label="Tanggal Akhir" aria-label="Tanggal Akhir" type="date" min={start || undefined}
             value={end} onChange={e => setEnd(e.target.value)} />
         </div>
-        <TextField label="Pencarian" aria-label="Pencarian" type="search" placeholder="Aset, ruangan, PJ, pemakai, atau keterangan"
+        {categoryOptions && (
+          <SelectField label={categoryOptions.label} aria-label={categoryOptions.label} value={category}
+            placeholder={`Semua ${categoryOptions.label}`} onChange={e => setCategory(e.target.value)}
+            options={categoryOptions.values.map(value => ({ value, label: value }))} />
+        )}
+        <TextField label="Pencarian" aria-label="Pencarian" type="search" placeholder={options.placeholder}
           value={search} onChange={e => setSearch(e.target.value)} />
         <fieldset className="flex gap-3">
           <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Format Rekapan</legend>
@@ -94,8 +120,8 @@ export function MutasiReportModal({ rows, initialSearch, onClose }: Props) {
           color: error || !matches.length ? "var(--danger)" : "var(--text-900)", background: "var(--surface-muted)",
         }}>
           {error || (invalidDates ? "Tanggal akhir harus sama dengan atau setelah tanggal awal."
-            : matches.length ? `${matches.length} mutasi dari ${countMutasiAssets(matches)} aset unik`
-            : "Tidak ada mutasi yang sesuai.")}
+            : matches.length ? `${matches.length} ${options.unit} dari ${uniqueCount} ${vehicleReport ? "kendaraan" : "aset"} unik`
+            : "Tidak ada data yang sesuai.")}
         </p>
       </fieldset>
     </Modal>

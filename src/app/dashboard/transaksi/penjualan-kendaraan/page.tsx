@@ -8,14 +8,16 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Modal } from "@/components/ui/modal"
 import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { TextField, FormField } from "@/components/ui/form-field"
-import { Plus, Trash2, RefreshCw, Search, AlertTriangle, Info } from "lucide-react"
+import { Plus, Trash2, RefreshCw, Search, AlertTriangle } from "lucide-react"
 import { formatDate, formatCurrency } from "@/lib/utils"
+import { VehicleRecapButton } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
 
 /* ── Types ─────────────────────────────────────────────────────── */
-interface PenjualanR2r4 {
+interface PenjualanR2r4 extends Record<string, unknown> {
   id: number; data_r2r4_id: number | null
   tgl_jual: string | null; hrg_jual: number | null; nm_pembeli: string | null
   // enriched
@@ -44,6 +46,7 @@ export default function PenjualanKendaraanPage() {
   // Hanya tampilkan kendaraan yang BELUM terjual (stat !== 'Terjual') untuk dipilih
   const { data: allKendaraans } = useApi<Kendaraan[]>("/api/kendaraan")
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
 
   const [modalOpen, setModalOpen]   = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -166,15 +169,16 @@ export default function PenjualanKendaraanPage() {
     <div className="space-y-5">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-900)" }}>Penjualan R2 & R4</h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
-            Data penjualan kendaraan — setelah dijual, status kendaraan berubah menjadi "Terjual" permanen
+            Data penjualan kendaraan — setelah dijual, status kendaraan berubah menjadi “Terjual” permanen
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <VehicleRecapButton kind="penjualan-kendaraan" rows={list} initialSearch={tableSearch} disabled={loading || !data} />
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Tambah Penjualan</Button>}
         </div>
       </div>
@@ -183,7 +187,7 @@ export default function PenjualanKendaraanPage() {
       <div className="flex items-start gap-3 rounded-xl p-4" style={{ background: "var(--danger-bg)", border: "1px solid #FECACA" }}>
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
         <p className="text-xs" style={{ color: "#991B1B" }}>
-          <strong>Perhatian:</strong> Setelah data penjualan disimpan, <strong>status kendaraan akan berubah menjadi "Terjual" secara permanen</strong> dan tidak bisa dipilih lagi dalam form lain. Hanya kendaraan yang belum terjual yang dapat dipilih.
+          <strong>Perhatian:</strong> Setelah data penjualan disimpan, <strong>status kendaraan akan berubah menjadi “Terjual” secara permanen</strong> dan tidak bisa dipilih lagi dalam form lain. Hanya kendaraan yang belum terjual yang dapat dipilih.
         </p>
       </div>
 
@@ -205,10 +209,10 @@ export default function PenjualanKendaraanPage() {
 
       {/* Table */}
       <DataTable
-        data={list as any} columns={columns as any}
-        searchKeys={["nm_pembeli"]} loading={loading}
+        data={list} columns={columns}
+        searchKeys={recapOptions["penjualan-kendaraan"].searchKeys} onSearchChange={setTableSearch} loading={loading}
         emptyMessage="Tidak ada data penjualan"
-        actions={(row: any) => (
+        actions={row => (
           canDeleteData ? (
             <Button variant="ghost" size="icon" className="h-7 w-7" style={{ color: "var(--danger)" }}
               onClick={() => { setSelected(row); setDeleteOpen(true) }}>
@@ -303,7 +307,7 @@ export default function PenjualanKendaraanPage() {
             <div className="flex items-start gap-2 rounded-xl p-3 text-xs" style={{ background: "var(--danger-bg)", border: "1px solid #FECACA" }}>
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" style={{ color: "var(--danger)" }} />
               <span style={{ color: "#991B1B" }}>
-                Setelah disimpan, kendaraan <strong>{vehicleInfo.kode} - {vehicleInfo.plat}</strong> akan berstatus <strong>"Terjual"</strong> dan tidak bisa dipilih dalam transaksi lain.
+                Setelah disimpan, kendaraan <strong>{vehicleInfo.kode} - {vehicleInfo.plat}</strong> akan berstatus <strong>“Terjual”</strong> dan tidak bisa dipilih dalam transaksi lain.
               </span>
             </div>
           )}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireSession } from "@/lib/auth"
+import { getServiceAsetRows } from "@/lib/aset-history"
 import { prisma, serialize } from "@/lib/prisma"
 import { canCreateOrEditTransaksi, getTransaksiActionError } from "@/lib/transaksi-role"
 import { uploadServiceBuktiImage } from "@/lib/service-bukti-file"
@@ -58,34 +59,8 @@ export async function GET(req: NextRequest) {
     await ensureServiceDueColumns()
 
     const assetId = req.nextUrl.searchParams.get("asset_id")
-    const list = await prisma.riwayat_service_acs.findMany({
-      where: assetId ? { asset_id: BigInt(assetId) } : undefined,
-      orderBy: { tanggal_service: "desc" },
-    })
-
-    const assets = await prisma.assets.findMany({
-      select: { id: true, kode_asset: true, nama_asset: true, status_barang: true, ruangan_id: true, penanggung_jawab_id: true },
-    })
-    const ruangans  = await prisma.ruangans.findMany({ select: { id: true, ruangan: true } })
-    const karyawans = await prisma.karyawans.findMany({ select: { id: true, nama_karyawan: true } })
-
-    const aMap = new Map(assets.map(a => [Number(a.id), a]))
-    const rMap = new Map(ruangans.map(r  => [Number(r.id), r.ruangan]))
-    const kMap = new Map(karyawans.map(k => [Number(k.id), k.nama_karyawan]))
-
-    const enriched = list.map(s => {
-      const asset = aMap.get(Number(s.asset_id))
-      return {
-        ...s,
-        kode_asset:   asset?.kode_asset   ?? "—",
-        nama_asset:   asset?.nama_asset   ?? "—",
-        kondisi_aset: asset?.status_barang ?? "—",
-        nama_ruangan: asset?.ruangan_id          ? rMap.get(asset.ruangan_id)          ?? "—" : "—",
-        nama_pj:      asset?.penanggung_jawab_id ? kMap.get(asset.penanggung_jawab_id) ?? "—" : "—",
-      }
-    })
-
-    return NextResponse.json(serialize(enriched))
+    const rows = await getServiceAsetRows(assetId ? { asset_id: BigInt(assetId) } : undefined)
+    return NextResponse.json(serialize(rows))
   } catch (err) {
     console.error(err)
     return NextResponse.json({ error: "Server error" }, { status: 500 })

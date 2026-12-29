@@ -1,31 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireSession } from "@/lib/auth"
+import { getPenjualanKendaraanRows } from "@/lib/kendaraan-history"
 import { prisma, serialize } from "@/lib/prisma"
 import { canCreateOrEditTransaksi, getTransaksiActionError } from "@/lib/transaksi-role"
 
 export async function GET() {
   try {
-    const list = await prisma.penjualan_r2r4s.findMany({
-      orderBy: { tgl_jual: "desc" },
-    })
-
-    const kendaraans = await prisma.data_r2r4s.findMany({
-      select: { id: true, kode_brg: true, plat: true, nm_brg: true, jns_brg: true },
-    })
-    const kMap = new Map(kendaraans.map(k => [Number(k.id), k]))
-
-    const enriched = list.map(p => {
-      const k = p.data_r2r4_id ? kMap.get(p.data_r2r4_id) : null
-      return {
-        ...p,
-        plat:     k?.plat    ?? "—",
-        nm_brg:   k?.nm_brg  ?? "—",
-        kode_brg: k?.kode_brg ?? "—",
-        jns_brg:  k?.jns_brg  ?? "—",
-      }
-    })
-
-    return NextResponse.json(serialize(enriched))
+    const rows = await getPenjualanKendaraanRows()
+    return NextResponse.json(serialize(rows))
   } catch (err) {
     console.error(err)
     return NextResponse.json({ error: "Server error" }, { status: 500 })

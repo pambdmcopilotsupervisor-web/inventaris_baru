@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireSession } from "@/lib/auth"
+import { getPembayaranKendaraanRows } from "@/lib/kendaraan-history"
 import { prisma, serialize } from "@/lib/prisma"
 import { canCreateOrEditTransaksi, getTransaksiActionError } from "@/lib/transaksi-role"
 
@@ -7,12 +8,8 @@ export async function GET(req: NextRequest) {
   try {
     const kendaraanId = new URL(req.url).searchParams.get("kendaraan_id")
 
-    const list = await prisma.riwayat_pembayaran_r2r4s.findMany({
-      where: kendaraanId ? { data_r2r4_id: BigInt(kendaraanId) } : {},
-      include: { data_r2r4s: { select: { kode_brg: true, plat: true, nm_brg: true } } },
-      orderBy: { tanggal_pembayaran: "desc" },
-    })
-    return NextResponse.json(serialize(list))
+    const rows = await getPembayaranKendaraanRows({}, kendaraanId ? BigInt(kendaraanId) : undefined)
+    return NextResponse.json(serialize(rows))
   } catch { return NextResponse.json({ error: "Server error" }, { status: 500 }) }
 }
 

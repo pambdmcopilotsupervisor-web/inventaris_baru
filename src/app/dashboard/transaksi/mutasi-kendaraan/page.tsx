@@ -3,18 +3,19 @@
 import React, { useState } from "react"
 import { DataTable, Column } from "@/components/ui/data-table"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Modal } from "@/components/ui/modal"
 import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { TextField, FormField } from "@/components/ui/form-field"
 import { Plus, Eye, Trash2, RefreshCw, Search, ArrowRight, Info } from "lucide-react"
 import { formatDate } from "@/lib/utils"
+import { VehicleRecapButton } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
 
 /* ── Types ─────────────────────────────────────────────────────── */
-interface MutasiR2R4 {
+interface MutasiR2R4 extends Record<string, unknown> {
   id: number; data_r2r4_id: number
   pemegang_awal: string | null; departemen_awal: string | null
   pemegang_tujuan: string; departemen_tujuan: string
@@ -23,7 +24,7 @@ interface MutasiR2R4 {
   plat?: string; nm_brg?: string; kode_brg?: string
 }
 interface Kendaraan { id: number; plat: string; nm_brg: string; kode_brg: string; pemegang: string | null; departemen: string | null }
-interface KaryawanForSearch { id: number; nik: string; nama_karyawan: string; jabatan: string; nama_divisi?: string | null }
+interface KaryawanForSearch { id: number; nik: string; nama_karyawan: string; jabatan: string; subdivisi_id?: number | null; nama_divisi?: string | null }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
@@ -45,6 +46,7 @@ export default function MutasiKendaraanPage() {
   const { data: allDivisis }       = useApi<{ id: number; nama_divisi: string }[]>("/api/divisi")
   const { data: allSubdivisis }    = useApi<{ id: number; divisi_id: number; nama_sub: string }[]>("/api/subdivisi")
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
 
@@ -72,7 +74,7 @@ export default function MutasiKendaraanPage() {
 
   // Build karyawan list dengan divisi name
   const karyawanWithDivisi = (allKaryawans ?? []).map(k => {
-    const sub = (allSubdivisis ?? []).find(s => s.id === (k as any).subdivisi_id)
+    const sub = (allSubdivisis ?? []).find(s => s.id === k.subdivisi_id)
     const div = sub ? (allDivisis ?? []).find(d => d.id === sub.divisi_id) : null
     return { ...k, nama_divisi: div?.nama_divisi ?? null }
   })
@@ -82,8 +84,6 @@ export default function MutasiKendaraanPage() {
     (k.nama_karyawan.toLowerCase().includes(pemegangSearch.toLowerCase()) ||
      k.nik.toLowerCase().includes(pemegangSearch.toLowerCase()))
   ).slice(0, 20)
-
-  const handleAddKendaraan = () => {} // unused placeholder
 
   // Pilih karyawan sebagai pemegang tujuan → auto-fill pemegang & departemen
   const handleSelectPemegang = (k: typeof karyawanWithDivisi[0]) => {
@@ -179,15 +179,16 @@ export default function MutasiKendaraanPage() {
     <div className="space-y-5">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-900)" }}>Mutasi R2/R4</h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
             Perpindahan pemegang kendaraan — setiap mutasi otomatis memperbarui data kendaraan
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <VehicleRecapButton kind="mutasi-kendaraan" rows={list} initialSearch={tableSearch} disabled={loading || !data} />
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Buat Mutasi</Button>}
         </div>
       </div>
@@ -196,15 +197,15 @@ export default function MutasiKendaraanPage() {
       <div className="flex items-start gap-3 rounded-xl p-4" style={{ background: "var(--primary-light)", border: "1px solid var(--primary-mid)" }}>
         <Info className="h-4 w-4 mt-0.5 shrink-0" style={{ color: "var(--primary)" }} />
         <p className="text-xs" style={{ color: "var(--text-700)" }}>
-          <strong>Alur Mutasi R2/R4:</strong> Pilih kendaraan → sistem otomatis mencatat pemegang saat ini sebagai "Sebelum Mutasi" → isi pemegang baru → setelah disimpan, <strong>data kendaraan diperbarui</strong> otomatis.
+          <strong>Alur Mutasi R2/R4:</strong> Pilih kendaraan → sistem otomatis mencatat pemegang saat ini sebagai “Sebelum Mutasi” → isi pemegang baru → setelah disimpan, <strong>data kendaraan diperbarui</strong> otomatis.
         </p>
       </div>
 
       {/* Table */}
       <DataTable
-        data={list as any} columns={columns as any}
-        searchKeys={["plat", "nm_brg", "pemegang_awal", "pemegang_tujuan"]} loading={loading}
-        actions={(row: any) => (
+        data={list} columns={columns}
+        searchKeys={recapOptions["mutasi-kendaraan"].searchKeys} onSearchChange={setTableSearch} loading={loading}
+        actions={row => (
           <div className="flex items-center justify-center gap-1">
             <Button variant="ghost" size="icon" className="h-7 w-7" style={{ color: "var(--info)" }}
               onClick={() => { setSelected(row); setViewOpen(true) }}><Eye className="h-3.5 w-3.5" /></Button>

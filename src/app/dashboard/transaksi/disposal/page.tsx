@@ -10,6 +10,8 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { TextField, SelectField, TextareaField, FormField } from "@/components/ui/form-field"
 import { Plus, Eye, Pencil, Trash2, RefreshCw, Search, CheckCircle, Clock, Printer, Info, FileText, ImageIcon, ImagePlus, X } from "lucide-react"
 import { formatDate, formatCurrency } from "@/lib/utils"
+import { AsetRecapModal } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useAuth, canVerifManager, canVerifBendahara } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
@@ -174,6 +176,8 @@ export default function DisposalPage() {
   const { data: allAssets }    = useApi<Asset[]>("/api/aset")
   const { user: authUser }     = useAuth()
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
+  const [reportOpen, setReportOpen] = useState(false)
   const canManageData = canCreateOrEditTransaksi(authUser?.role)
   const canDeleteData = canDeleteTransaksi(authUser?.role)
 
@@ -406,15 +410,18 @@ export default function DisposalPage() {
     <div className="space-y-5">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-900)" }}>Permohonan Disposal Aset</h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
             Proses penghapusan aset — membutuhkan verifikasi 2 tahap (Manager → Pengurus)
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <Button variant="outline" size="sm" disabled={loading || !data} onClick={() => setReportOpen(true)}>
+            <FileText className="h-3.5 w-3.5" /> Cetak Rekapan
+          </Button>
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Buat Permohonan</Button>}
         </div>
       </div>
@@ -442,10 +449,14 @@ export default function DisposalPage() {
         ))}
       </div>
 
+      {reportOpen && (
+        <AsetRecapModal kind="disposal" rows={list} initialSearch={tableSearch} onClose={() => setReportOpen(false)} />
+      )}
+
       {/* Table */}
       <DataTable
         data={list} columns={columns}
-        searchKeys={["nomor", "nama_asset", "keterangan", "dibuat_oleh_nm"]} loading={loading}
+        searchKeys={recapOptions["disposal"].searchKeys} onSearchChange={setTableSearch} loading={loading}
         actions={(row) => (
           <div className="flex items-center justify-center gap-0.5 flex-nowrap">
             {/* View */}

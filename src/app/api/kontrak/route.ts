@@ -3,21 +3,9 @@ import { requireSession } from "@/lib/auth"
 import { prisma, serialize } from "@/lib/prisma"
 import { canCreateOrEditTransaksi, getTransaksiActionError } from "@/lib/transaksi-role"
 import { uploadKontrakPdf } from "@/lib/kontrak-file"
-import { calculateMasaSewaBulan } from "@/lib/kontrak-date"
+import { getKontrakRows } from "@/lib/kendaraan-history"
+import { contractStatuses } from "@/lib/aset-recap-filters"
 import { syncRunningContractBilling } from "@/lib/kendaraan-rental-status"
-
-function getStatus(tglAwal: Date, tglAkhir: Date): string {
-  const now = new Date(); now.setHours(0, 0, 0, 0)
-  const akhir = new Date(tglAkhir); akhir.setHours(0, 0, 0, 0)
-  const awal  = new Date(tglAwal);  awal.setHours(0, 0, 0, 0)
-  const diffToAkhir = Math.floor((akhir.getTime() - now.getTime()) / 86400000)
-
-  if (now > akhir)                           return "EXPIRED"
-  if (diffToAkhir >= 0 && diffToAkhir <= 30) return "SEGERA BERAKHIR"
-  if (now >= awal && now <= akhir)           return "AKTIF"
-  if (now < awal)                            return "AKAN DATANG"
-  return "UNKNOWN"
-}
 
 function toNullableString(value: FormDataEntryValue | string | null | undefined): string | null {
   if (typeof value !== "string") return null
@@ -90,46 +78,9 @@ export async function GET(req: NextRequest) {
 
     await syncRunningContractBilling()
 
-    const kontraks = await prisma.kontraks.findMany({
-      orderBy: { tgl_akhir: "desc" },
-    })
-
-    // Ambil kontrak details (kendaraan terkait)
-    const allDetails = await prisma.kontrak_details.findMany()
-    const kendaraans = await prisma.data_r2r4s.findMany({
-      select: { id: true, plat: true, nm_brg: true, jns_brg: true },
-    })
-    const kMap = new Map(kendaraans.map(k => [Number(k.id), k]))
-
-    const enriched = kontraks.map(k => {
-      const status   = getStatus(k.tgl_awal, k.tgl_akhir)
-      const masaSewa = calculateMasaSewaBulan(k.tgl_awal, k.tgl_akhir)
-
-      const details = allDetails
-        .filter(d => d.kontrak_id === Number(k.id) && d.data_r2r4_id)
-        .map(d => {
-          const kendaraan = kMap.get(d.data_r2r4_id!)
-          return kendaraan ? { id: Number(d.id), data_r2r4_id: d.data_r2r4_id, plat: kendaraan.plat, nm_brg: kendaraan.nm_brg, jns_brg: kendaraan.jns_brg } : null
-        })
-        .filter(Boolean)
-
-      return { ...k, status, masa_sewa: masaSewa, kendaraan_list: details }
-    })
-
-    // Filter status
-    const today = new Date(); today.setHours(0, 0, 0, 0)
-    const near30 = new Date(today); near30.setDate(near30.getDate() + 30)
-
-    const filtered = statusFilter
-      ? enriched.filter(k => {
-          if (statusFilter === "aktif")   return k.status === "AKTIF"
-          if (statusFilter === "expired") return k.status === "EXPIRED"
-          if (statusFilter === "segera")  return k.status === "SEGERA BERAKHIR"
-          if (statusFilter === "coming")  return k.status === "AKAN DATANG"
-          return true
-        })
-      : enriched
-
+    const rows = await getKontrakRows()
+    const status = contractStatuses[statusFilter]
+    const filtered = status ? rows.filter(row => row.status === status) : rows
     return NextResponse.json(serialize(filtered))
   } catch (err) {
     console.error(err)

@@ -7,8 +7,10 @@ import { Badge } from "@/components/ui/badge"
 import { Modal } from "@/components/ui/modal"
 import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { TextField, TextareaField, FormField } from "@/components/ui/form-field"
-import { Plus, Pencil, Trash2, RefreshCw, Search, ImagePlus, X, ExternalLink, Download } from "lucide-react"
+import { Plus, Pencil, Trash2, RefreshCw, Search, ImagePlus, X, ExternalLink, Download, FileText } from "lucide-react"
 import { formatDate, formatCurrency } from "@/lib/utils"
+import { AsetRecapModal } from "../aset-recap-modal"
+import { recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
@@ -79,6 +81,8 @@ export default function ServiceACPage() {
   const { data, loading, refetch } = useApi<ServiceAC[]>("/api/service-ac")
   const { data: allAssets, loading: assetsLoading } = useApi<Asset[]>("/api/aset")
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
+  const [reportOpen, setReportOpen] = useState(false)
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
 
@@ -320,15 +324,18 @@ export default function ServiceACPage() {
     <div className="space-y-5">
 
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-900)" }}>Riwayat Service Aset</h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
             Kelola riwayat service & pemeliharaan aset (AC, peralatan, dll)
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <Button variant="outline" size="sm" disabled={loading || !data} onClick={() => setReportOpen(true)}>
+            <FileText className="h-3.5 w-3.5" /> Cetak Rekapan
+          </Button>
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Tambah Service</Button>}
         </div>
       </div>
@@ -349,10 +356,14 @@ export default function ServiceACPage() {
         ))}
       </div>
 
+      {reportOpen && (
+        <AsetRecapModal kind="service-ac" rows={list} initialSearch={tableSearch} onClose={() => setReportOpen(false)} />
+      )}
+
       {/* Table */}
       <DataTable<ServiceAC>
         data={list} columns={columns}
-        searchKeys={["nama_asset", "kode_asset", "jenis_pekerjaan", "teknisi"]} loading={loading}
+        searchKeys={recapOptions["service-ac"].searchKeys} onSearchChange={setTableSearch} loading={loading}
         actions={(row) => (
           <div className="flex items-center justify-center gap-1">
             {canManageData && <Button variant="ghost" size="icon" className="h-7 w-7" style={{ color: "var(--warning)" }}

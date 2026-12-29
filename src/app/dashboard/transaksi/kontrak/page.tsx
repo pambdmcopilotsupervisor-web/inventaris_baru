@@ -10,6 +10,8 @@ import { ConfirmDelete } from "@/components/ui/confirm-delete"
 import { FormField, TextField } from "@/components/ui/form-field"
 import { Plus, Eye, Pencil, Trash2, RefreshCw, Search, X, AlertCircle, Download, FileUp, FileText } from "lucide-react"
 import { formatDate } from "@/lib/utils"
+import { VehicleRecapButton } from "../aset-recap-modal"
+import { contractStatuses, recapOptions } from "@/lib/aset-recap-filters"
 import { useApi } from "@/hooks/useApi"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
@@ -58,6 +60,7 @@ export default function KontrakPage() {
   const { data, loading, refetch } = useApi<Kontrak[]>("/api/kontrak")
   const { data: allKendaraans }    = useApi<Kendaraan[]>("/api/kendaraan")
   const list = data ?? []
+  const [tableSearch, setTableSearch] = useState("")
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
 
@@ -203,15 +206,7 @@ export default function KontrakPage() {
   }
 
   /* ── Filter by status ───────────────────────────────────────── */
-  const filteredList = statusFilter
-    ? list.filter(k => {
-        if (statusFilter === "aktif")   return k.status === "AKTIF"
-        if (statusFilter === "expired") return k.status === "EXPIRED"
-        if (statusFilter === "segera")  return k.status === "SEGERA BERAKHIR"
-        if (statusFilter === "coming")  return k.status === "AKAN DATANG"
-        return true
-      })
-    : list
+  const filteredList = statusFilter ? list.filter(k => k.status === contractStatuses[statusFilter]) : list
 
   /* ── Stats ──────────────────────────────────────────────────── */
   const statsData = [
@@ -273,8 +268,9 @@ export default function KontrakPage() {
             Kelola kontrak sewa kendaraan — status otomatis berdasarkan tanggal
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <VehicleRecapButton kind="kontrak" rows={list} initialSearch={tableSearch} initialCategory={contractStatuses[statusFilter] ?? ""} disabled={loading || !data} />
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Tambah Kontrak</Button>}
         </div>
       </div>
@@ -313,7 +309,7 @@ export default function KontrakPage() {
       {/* Table */}
       <DataTable<Kontrak>
         data={filteredList} columns={columns}
-        searchKeys={["no_kontrak", "judul"]} loading={loading}
+        searchKeys={recapOptions["kontrak"].searchKeys} onSearchChange={setTableSearch} loading={loading}
         emptyMessage="Tidak ada kontrak"
         actions={(row) => (
           <div className="flex items-center justify-center gap-1">
