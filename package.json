@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1070.0",
+    "@fontsource/fira-code": "^6.0.0",
+    "@fontsource/fira-sans": "^6.0.1",
     "@hookform/resolvers": "^5.4.0",
     "@prisma/client": "^6.19.3",
     "@radix-ui/react-avatar": "^1.1.12",

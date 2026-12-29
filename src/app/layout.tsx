@@ -1,21 +1,15 @@
 import type { Metadata } from "next";
-import { Fira_Sans, Fira_Code } from "next/font/google";
 import { AuthProvider } from "@/contexts/AuthContext";
+import "@fontsource/fira-sans/latin-300.css";
+import "@fontsource/fira-sans/latin-400.css";
+import "@fontsource/fira-sans/latin-500.css";
+import "@fontsource/fira-sans/latin-600.css";
+import "@fontsource/fira-sans/latin-700.css";
+import "@fontsource/fira-code/latin-400.css";
+import "@fontsource/fira-code/latin-500.css";
+import "@fontsource/fira-code/latin-600.css";
+import "@fontsource/fira-code/latin-700.css";
 import "./globals.css";
-
-const firaSans = Fira_Sans({
-  variable: "--font-fira-sans",
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
-  display: "swap",
-});
-
-const firaCode = Fira_Code({
-  variable: "--font-fira-code",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: "PEDAMI Inventaris",
@@ -33,10 +27,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="id"
-      className={`${firaSans.variable} ${firaCode.variable} h-full`}
-    >
+    <html lang="id" className="h-full">
       <body className="min-h-full flex flex-col"><AuthProvider>{children}</AuthProvider></body>
     </html>
   );

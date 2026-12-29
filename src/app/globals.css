@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap');
 @import "tailwindcss";
 
 /* ============================================================
@@ -83,7 +82,6 @@
   --color-background: var(--bg);
   --color-foreground: var(--text-900);
   --font-sans: var(--font-body);
-  --font-mono: var(--font-mono);
 }
 
 *, *::before, *::after {
