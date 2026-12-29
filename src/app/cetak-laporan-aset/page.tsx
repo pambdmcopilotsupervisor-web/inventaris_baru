@@ -1,35 +1,18 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
-import { formatDate } from "@/lib/utils"
+import { asetReportParams, type AsetReportFilters } from "@/lib/aset-report-filters"
+import type { AsetReportRow } from "@/lib/aset-report"
+import { summarizeAsetReport } from "@/lib/aset-report-summary"
+import { formatAsetPrintedAt, formatAsetReportDate } from "@/lib/aset-report-date"
 
-interface AssetRow {
-  no: number; kode_asset: string; nama_asset: string; kelompok_asset: string
-  tgl_beli: string | null; hrg_beli: number | null
-  nama_ruangan: string | null; lokasi: string | null
-  nama_pj: string | null; nama_pemakai: string | null
-  status_barang: string
-}
-
-interface FilterParams {
-  kelompok_asset?: string
-  ruangan_id?: string
-  status_barang?: string
-  printed_by?: string
-}
-
-function buildSubtitle(params: FilterParams) {
-  const parts: string[] = []
-  if (params.kelompok_asset) parts.push(params.kelompok_asset === "komputer" ? "Peralatan Komputer" : "Perabotan Kantor")
-  if (params.status_barang)  parts.push(`Status: ${params.status_barang}`)
-  return parts.length > 0 ? `Filter: ${parts.join(" | ")}` : "Semua Data"
-}
+type FilterParams = Partial<Record<keyof AsetReportFilters, string | string[]>> & { printed_by?: string }
 
 export default function CetakLaporanAsetPage() {
-  const [rows, setRows]       = useState<AssetRow[]>([])
+  const [rows, setRows]       = useState<AsetReportRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [printedAt]           = useState(() => new Date().toLocaleString("id-ID", { timeZone: "Asia/Makassar", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }))
-  const [params, setParams]   = useState<FilterParams>({})
+  const [printedAt] = useState(() => formatAsetPrintedAt())
+  const [printedBy, setPrintedBy] = useState("Sistem")
   const didPrint              = useRef(false)
 
   useEffect(() => {
@@ -37,12 +20,8 @@ export default function CetakLaporanAsetPage() {
       try {
         const stored = sessionStorage.getItem("cetak-laporan-aset-params")
         const p: FilterParams = stored ? JSON.parse(stored) : {}
-        setParams(p)
-
-        const qs = new URLSearchParams()
-        if (p.kelompok_asset) qs.set("kelompok_asset", p.kelompok_asset)
-        if (p.ruangan_id) qs.set("ruangan_id", p.ruangan_id)
-        if (p.status_barang) qs.set("status_barang", p.status_barang)
+        const qs = asetReportParams(p)
+        setPrintedBy(p.printed_by ?? "Sistem")
 
         fetch(`/api/laporan/aset?${qs.toString()}`)
           .then(r => r.json())
@@ -61,7 +40,7 @@ export default function CetakLaporanAsetPage() {
     }
   }, [loading, rows])
 
-  const totalNilai = rows.reduce((s, r) => s + (Number(r.hrg_beli) || 0), 0)
+  const { totalNilai, groups } = summarizeAsetReport(rows)
 
   if (loading) {
     return (
@@ -87,6 +66,8 @@ export default function CetakLaporanAsetPage() {
         .text-center { text-align: center; }
         .text-right  { text-align: right; }
         tfoot td, tfoot th { background-color: #f9fafb; font-weight: bold; }
+        .summary { display: flex; gap: 16px; align-items: flex-start; break-inside: avoid; }
+        .summary table { flex: 1; width: 0; }
         .no-print { margin: 20px; display: flex; gap: 10px; }
         @media print {
           .no-print { display: none !important; }
@@ -117,9 +98,8 @@ export default function CetakLaporanAsetPage() {
           <div>
             <h1>LAPORAN INVENTARIS ASET</h1>
             <h2>KOPERASI KONSUMEN PEDAMI</h2>
-            <p>{buildSubtitle(params)}</p>
             <p>Dicetak pada: {printedAt}</p>
-            <p>Dicetak oleh: {params.printed_by ?? "Sistem"}</p>
+            <p>Dicetak oleh: {printedBy}</p>
           </div>
         </div>
 
@@ -129,13 +109,14 @@ export default function CetakLaporanAsetPage() {
             <tr>
               <th style={{ width: "3%"  }}>No</th>
               <th style={{ width: "7%"  }}>Kode Aset</th>
-              <th style={{ width: "18%" }}>Nama Aset</th>
+              <th style={{ width: "13%" }}>Nama Aset</th>
               <th style={{ width: "7%"  }}>Kelompok</th>
-              <th style={{ width: "7%"  }}>Tgl Beli</th>
+              <th style={{ width: "11%" }}>Tgl Beli</th>
               <th style={{ width: "10%" }}>Harga Beli</th>
-              <th style={{ width: "13%" }}>Lokasi / Ruangan</th>
-              <th style={{ width: "12%" }}>Penanggung Jawab</th>
-              <th style={{ width: "12%" }}>Pemakai</th>
+              <th style={{ width: "11%" }}>Lokasi / Ruangan</th>
+              <th style={{ width: "11%" }}>Penanggung Jawab</th>
+              <th style={{ width: "10%" }}>Divisi PJ</th>
+              <th style={{ width: "10%" }}>Pemakai</th>
               <th style={{ width: "7%"  }}>Kondisi</th>
             </tr>
           </thead>
@@ -146,10 +127,11 @@ export default function CetakLaporanAsetPage() {
                 <td className="text-center">{row.kode_asset}</td>
                 <td>{row.nama_asset}</td>
                 <td className="text-center">{row.kelompok_asset === "komputer" ? "Komputer" : "Kantor"}</td>
-                <td className="text-center">{row.tgl_beli ? formatDate(row.tgl_beli) : "—"}</td>
+                <td className="text-center">{formatAsetReportDate(row.tgl_beli)}</td>
                 <td className="text-right">Rp. {row.hrg_beli ? Number(row.hrg_beli).toLocaleString("id-ID") : "0"}</td>
                 <td>{row.nama_ruangan ? `${row.nama_ruangan} — ${row.lokasi ?? ""}` : "—"}</td>
                 <td>{row.nama_pj ?? "—"}</td>
+                <td>{row.divisi_pj ?? "—"}</td>
                 <td>{row.nama_pemakai ?? "—"}</td>
                 <td className="text-center">{row.status_barang}</td>
               </tr>
@@ -158,10 +140,24 @@ export default function CetakLaporanAsetPage() {
           <tfoot>
             <tr>
               <td colSpan={5} style={{ textAlign: "right" }}>Total Nilai Aset ({rows.length} item):</td>
-              <td colSpan={5}>Rp. {totalNilai.toLocaleString("id-ID")}</td>
+              <td colSpan={6}>Rp. {totalNilai.toLocaleString("id-ID")}</td>
             </tr>
           </tfoot>
         </table>
+        <div className="summary">
+          {groups.map(({ title, items }) => (
+            <table key={title}>
+              <thead>
+                <tr><th>{title}</th><th style={{ width: "25%" }}>Jumlah</th></tr>
+              </thead>
+              <tbody>
+                {items.map(([label, count]) => (
+                  <tr key={label}><td>{label}</td><td className="text-center">{count}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          ))}
+        </div>
       </div>
     </>
   )

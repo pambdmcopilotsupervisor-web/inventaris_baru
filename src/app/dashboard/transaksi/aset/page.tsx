@@ -17,6 +17,10 @@ import {
   Archive, ArrowRight, Camera, CheckCircle, Clock, Download, FileText, ImagePlus, Wrench, X,
 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/utils"
+import { summarizeAsetReport } from "@/lib/aset-report-summary"
+import { formatAsetPrintedAt, formatAsetReportDate } from "@/lib/aset-report-date"
+import { asetReportParams, kelompokAsetOptions, statusBarangOptions, type AsetReportFilters } from "@/lib/aset-report-filters"
+import type { AsetReportRow } from "@/lib/aset-report"
 import { useApi } from "@/hooks/useApi"
 import { useCrud } from "@/hooks/useCrud"
 import { useAuth } from "@/contexts/AuthContext"
@@ -35,19 +39,6 @@ interface Asset {
 }
 interface Ruangan { id: number; ruangan: string; lokasi: string }
 interface Karyawan { id: number; nik: string; nama_karyawan: string }
-interface AssetReportRow {
-  no?: number
-  kode_asset: string
-  nama_asset: string
-  kelompok_asset: string
-  tgl_beli: string | null
-  hrg_beli: number | null
-  nama_ruangan?: string | null
-  lokasi?: string | null
-  nama_pj?: string | null
-  nama_pemakai?: string | null
-  status_barang: string
-}
 interface BarcodePrintAsset {
   id: number
   kode_asset: string
@@ -193,6 +184,53 @@ function DisposalStatusBadge({ row }: { row: DisposalHistory }) {
   if (row.verif_ketua === 1 || row.verif_bendahara === 1) return <Badge variant="success"><CheckCircle className="h-3 w-3 mr-1" />Disetujui</Badge>
   if (row.verif_manager === 1) return <Badge variant="info"><Clock className="h-3 w-3 mr-1" />Menunggu Pengurus</Badge>
   return <Badge variant="warning"><Clock className="h-3 w-3 mr-1" />Menunggu Manager</Badge>
+}
+
+const emptyReportFilters: AsetReportFilters = { kelompok_asset: [], ruangan_id: [], status_barang: [], divisi_pj: [] }
+
+function ReportFilter({ label, options, selected, onChange }: {
+  label: string
+  options: { value: string; label: string }[]
+  selected: string[]
+  onChange: (values: string[]) => void
+}) {
+  const [search, setSearch] = useState("")
+  const searchable = options.length > 6
+  const visible = searchable ? options.filter(o => o.label.toLowerCase().includes(search.trim().toLowerCase())) : options
+
+  return (
+    <fieldset className="min-w-0 space-y-1.5">
+      <legend className="flex w-full items-center justify-between gap-2 mb-1.5 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+        <span className="uppercase tracking-wide">{label}</span>
+        {selected.length ? (
+          <button type="button" onClick={() => { onChange([]); setSearch("") }}
+            aria-label={`Hapus pilihan ${label}`} className="cursor-pointer" style={{ color: "var(--primary)" }}>
+            {selected.length} dipilih ×
+          </button>
+        ) : <span className="font-normal">Semua</span>}
+      </legend>
+      <div className="rounded-lg border p-1" style={{ borderColor: "var(--border-strong)" }}>
+        {searchable && (
+          <Input type="search" aria-label={`Cari ${label}`} placeholder={`Cari ${label.toLowerCase()}...`}
+            value={search} onChange={e => setSearch(e.target.value)} className="mb-1 h-8" />
+        )}
+        <div className="max-h-36 overflow-y-auto">
+          {visible.map(option => {
+            const checked = selected.includes(option.value)
+            return (
+              <label key={option.value} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-[var(--surface-hover)]"
+                style={{ color: "var(--text-900)", backgroundColor: checked ? "var(--primary-light)" : undefined }}>
+                <input type="checkbox" className="size-4 shrink-0 accent-[var(--primary)]" checked={checked}
+                  onChange={() => onChange(checked ? selected.filter(v => v !== option.value) : [...selected, option.value])} />
+                <span className="break-words min-w-0">{option.label}</span>
+              </label>
+            )
+          })}
+          {!visible.length && <p className="p-2 text-xs" style={{ color: "var(--text-subtle)" }}>{search ? "Tidak ditemukan" : "Belum ada pilihan"}</p>}
+        </div>
+      </div>
+    </fieldset>
+  )
 }
 
 /* ── Main Page ──────────────────────────────────────────────────── */
@@ -684,21 +722,14 @@ export default function AsetPage() {
   /* ── Cetak Laporan ─────────────────────────────────────────── */
   const [laporanOpen, setLaporanOpen]           = useState(false)
   const [laporanLoading, setLaporanLoading]     = useState(false)
-  const [laporanKelompok, setLaporanKelompok]   = useState("")
-  const [laporanRuangan, setLaporanRuangan]     = useState("")
-  const [laporanStatus, setLaporanStatus]       = useState("")
+  const [laporanFilters, setLaporanFilters] = useState(emptyReportFilters)
   const [laporanFormat, setLaporanFormat]       = useState<"pdf" | "excel">("pdf")
 
   const handleCetakLaporan = async () => {
     setLaporanLoading(true)
     try {
-      const params: Record<string, string> = {}
-      if (laporanKelompok) params.kelompok_asset = laporanKelompok
-      if (laporanRuangan)  params.ruangan_id     = laporanRuangan
-      if (laporanStatus)   params.status_barang  = laporanStatus
-
+      const qs = asetReportParams(laporanFilters)
       if (laporanFormat === "pdf") {
-        const qs = new URLSearchParams(params)
         const res = await fetch(`/api/laporan/aset/pdf?${qs.toString()}`)
         if (!res.ok) throw new Error("Gagal mengunduh PDF laporan aset")
         const blob = await res.blob()
@@ -713,40 +744,51 @@ export default function AsetPage() {
         setLaporanOpen(false)
       } else {
         // Excel export menggunakan xlsx
-        const qs = new URLSearchParams(params)
         const res = await fetch(`/api/laporan/aset?${qs}`)
         if (!res.ok) throw new Error("Gagal mengunduh data laporan aset")
-        const rows: AssetReportRow[] = await res.json()
+        const rows: AsetReportRow[] = await res.json()
         const printedBy = user?.nama_karyawan?.trim() || user?.name?.trim() || user?.email?.trim() || "Sistem"
 
         const { utils, writeFile } = await import("xlsx")
         const wb = utils.book_new()
+        const { totalNilai, groups: [kondisi, kelompok] } = summarizeAsetReport(rows)
 
         // Header rows
         const wsData: (string | number | null)[][] = [
           ["LAPORAN INVENTARIS ASET"],
           ["KOPERASI KONSUMEN PEDAMI"],
-          [`Dicetak pada: ${new Date().toLocaleString("id-ID")}`],
+          [`Dicetak pada: ${formatAsetPrintedAt()}`],
           [`Dicetak oleh: ${printedBy}`],
-          [],
-          ["No", "Kode Aset", "Nama Aset", "Kelompok", "Tgl Beli", "Harga Beli", "Lokasi/Ruangan", "Penanggung Jawab", "Pemakai", "Kondisi"],
+          ["No", "Kode Aset", "Nama Aset", "Kelompok", "Tgl Beli", "Harga Beli", "Lokasi/Ruangan", "Penanggung Jawab", "Divisi PJ", "Pemakai", "Kondisi"],
           ...rows.map((r, i: number) => [
             i + 1,
             r.kode_asset,
             r.nama_asset,
             r.kelompok_asset,
-            r.tgl_beli ? new Date(r.tgl_beli).toLocaleDateString("id-ID") : "-",
+            formatAsetReportDate(r.tgl_beli),
             Number(r.hrg_beli) || 0,
             r.nama_ruangan ? `${r.nama_ruangan} - ${r.lokasi ?? ""}` : "-",
             r.nama_pj ?? "-",
+            r.divisi_pj ?? "-",
             r.nama_pemakai ?? "-",
             r.status_barang,
           ]),
-          ["", "", "", "", "Total Nilai Aset:", rows.reduce((s: number, r) => s + (Number(r.hrg_beli) || 0), 0)],
+          ["", "", "", "", "Total Nilai Aset:", totalNilai],
+          [],
+          [null, null, kondisi.title, "Jumlah", null, kelompok.title, "Jumlah"],
+          ...kondisi.items.map(([label, count], index) => [
+            null, null, label, count, null, ...(kelompok.items[index] ?? []),
+          ]),
         ]
 
         const ws = utils.aoa_to_sheet(wsData)
-        ws["!cols"] = [{ wch: 5 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 16 }, { wch: 25 }, { wch: 20 }, { wch: 20 }, { wch: 12 }]
+        // Format Accounting rupiah tanpa desimal untuk Harga Beli dan Total Nilai Aset.
+        const rupiahAccounting = '_([$Rp-421]* #,##0_);_([$Rp-421]* \\(#,##0\\);_([$Rp-421]* "-"_);_(@_)'
+        for (let row = 1; row <= wsData.length; row++) {
+          const cell = ws["F" + row]
+          if (cell?.t === "n") cell.z = rupiahAccounting
+        }
+        ws["!cols"] = [{ wch: 5 }, { wch: 10 }, { wch: 30 }, { wch: 12 }, { wch: 22 }, { wch: 23 }, { wch: 25 }, { wch: 20 }, { wch: 20 }, { wch: 20 }, { wch: 15 }]
         utils.book_append_sheet(wb, ws, "Laporan Aset")
         writeFile(wb, `Laporan_Inventaris_Aset_${new Date().toISOString().slice(0, 10)}.xlsx`)
         setLaporanOpen(false)
@@ -784,7 +826,7 @@ export default function AsetPage() {
             Unduh Barcode PDF {selectedIds.size > 0 ? `(${selectedIds.size})` : `(${filtered.length})`}
           </Button>
           <Button variant="outline" size="sm" style={{ color: "var(--info)", borderColor: "var(--info)" }}
-            onClick={() => { setLaporanKelompok(""); setLaporanRuangan(""); setLaporanStatus(""); setLaporanFormat("pdf"); setLaporanOpen(true) }}>
+            onClick={() => { setLaporanFilters(emptyReportFilters); setLaporanFormat("pdf"); setLaporanOpen(true) }}>
             <FileText className="h-3.5 w-3.5 mr-1.5" />
             Cetak Laporan
           </Button>
@@ -1372,10 +1414,10 @@ export default function AsetPage() {
             value={form.nama_asset ?? ""} onChange={e => set("nama_asset", e.target.value)} />
           <SelectField label="Kelompok Aset" required error={errors.kelompok_asset}
             value={form.kelompok_asset ?? ""} onChange={e => set("kelompok_asset", e.target.value)}
-            options={[{ value: "komputer", label: "Peralatan Komputer" }, { value: "kantor", label: "Perabotan Kantor" }]} />
+            options={kelompokAsetOptions} />
           <SelectField label="Kondisi" required
             value={form.status_barang ?? ""} onChange={e => set("status_barang", e.target.value)}
-            options={[{ value: "Baik", label: "Baik" }, { value: "Rusak Ringan", label: "Rusak Ringan" }, { value: "Disposal", label: "Disposal" }]} />
+            options={statusBarangOptions} />
           <SearchableSelect label="Ruangan / Lokasi"
             value={String(form.ruangan_id ?? "")}
             onChange={v => setForm(f => ({ ...f, ruangan_id: v ? Number(v) : null }))}
@@ -1668,7 +1710,7 @@ export default function AsetPage() {
       <Modal
         open={laporanOpen}
         onClose={() => setLaporanOpen(false)}
-        size="md"
+        size="lg"
         title="Cetak Laporan Inventaris Aset"
         footer={
           <>
@@ -1683,53 +1725,25 @@ export default function AsetPage() {
       >
         <div className="space-y-4">
           <p className="text-xs" style={{ color: "var(--text-subtle)" }}>
-            Filter opsional — kosongkan untuk mengambil semua data.
+            Pilih satu atau beberapa opsi di tiap filter. Kosongkan filter untuk menyertakan semua pilihan.
           </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Kelompok Aset */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Kelompok Aset</label>
-              <select value={laporanKelompok} onChange={e => setLaporanKelompok(e.target.value)}
-                className="h-8 w-full rounded-lg px-3 text-sm"
-                style={{ border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--text-900)" }}>
-                <option value="">Semua Kelompok</option>
-                <option value="komputer">Peralatan Komputer</option>
-                <option value="kantor">Perabotan Kantor</option>
-              </select>
-            </div>
-
-            {/* Ruangan */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Ruangan</label>
-              <select value={laporanRuangan} onChange={e => setLaporanRuangan(e.target.value)}
-                className="h-8 w-full rounded-lg px-3 text-sm"
-                style={{ border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--text-900)" }}>
-                <option value="">Semua Ruangan</option>
-                {(ruangans ?? []).map(r => (
-                  <option key={r.id} value={String(r.id)}>{r.ruangan} — {r.lokasi}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Status Barang */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Status Barang</label>
-              <select value={laporanStatus} onChange={e => setLaporanStatus(e.target.value)}
-                className="h-8 w-full rounded-lg px-3 text-sm"
-                style={{ border: "1px solid var(--border-strong)", background: "var(--surface)", color: "var(--text-900)" }}>
-                <option value="">Semua Status</option>
-                <option value="Baik">Baik</option>
-                <option value="Rusak Ringan">Rusak Ringan</option>
-                <option value="Disposal">Disposal</option>
-              </select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <ReportFilter label="Kelompok Aset" options={kelompokAsetOptions}
+              selected={laporanFilters.kelompok_asset} onChange={kelompok_asset => setLaporanFilters({ ...laporanFilters, kelompok_asset })} />
+            <ReportFilter label="Status Barang" options={statusBarangOptions}
+              selected={laporanFilters.status_barang} onChange={status_barang => setLaporanFilters({ ...laporanFilters, status_barang })} />
+            <ReportFilter label="Ruangan"
+              options={(ruangans ?? []).map(r => ({ value: String(r.id), label: [r.ruangan, r.lokasi].filter(Boolean).join(" — ") }))}
+              selected={laporanFilters.ruangan_id} onChange={ruangan_id => setLaporanFilters({ ...laporanFilters, ruangan_id })} />
+            <ReportFilter label="Divisi PJ" options={divisiOptions.map(value => ({ value, label: value }))}
+              selected={laporanFilters.divisi_pj} onChange={divisi_pj => setLaporanFilters({ ...laporanFilters, divisi_pj })} />
           </div>
 
           {/* Format */}
           <div className="space-y-2">
             <label className="block text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Format Laporan</label>
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               {(["pdf", "excel"] as const).map(fmt => (
                 <button key={fmt} type="button"
                   onClick={() => setLaporanFormat(fmt)}

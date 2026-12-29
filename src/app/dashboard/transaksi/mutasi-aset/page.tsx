@@ -1,46 +1,23 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState } from "react"
 import { DataTable, Column } from "@/components/ui/data-table"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Modal } from "@/components/ui/modal"
 import { ConfirmDelete } from "@/components/ui/confirm-delete"
-import { TextField, SelectField, TextareaField, FormField } from "@/components/ui/form-field"
+import { TextField, FormField } from "@/components/ui/form-field"
 import { SearchableSelect } from "@/components/ui/searchable-select"
-import { Plus, Pencil, Eye, Trash2, RefreshCw, Search, ArrowRight, Info } from "lucide-react"
+import { Plus, Pencil, Eye, Trash2, RefreshCw, Search, ArrowRight, Info, FileText } from "lucide-react"
 import { formatDate } from "@/lib/utils"
 import { useApi } from "@/hooks/useApi"
 import { useCrud } from "@/hooks/useCrud"
 import { useAuth } from "@/contexts/AuthContext"
 import { canCreateOrEditTransaksi, canDeleteTransaksi } from "@/lib/transaksi-role"
+import type { MutasiAsetRow as MutasiAset } from "@/lib/mutasi-aset"
+import { mutasiSearchKeys } from "@/lib/mutasi-aset-filters"
+import { MutasiReportModal } from "./mutasi-report-modal"
 
 /* ── Types ─────────────────────────────────────────────────────── */
-interface MutasiAset {
-  id: number
-  asset_id: number
-  tgl_mutasi: string
-  deskripsi: string
-  // Asal (sebelum mutasi)
-  ruangan_id_a: number
-  penanggung_jawab_id_a: number
-  karyawan_id_a: number
-  gambar_awal: string | null
-  // Tujuan (sesudah mutasi)
-  ruangan_id_t: number
-  penanggung_jawab_id_t: number
-  karyawan_id_t: number
-  gambar_terbaru: string | null
-  // Enriched (dari API)
-  nama_asset?: string
-  ruangan_asal?: string
-  ruangan_tujuan?: string
-  pj_asal?: string
-  pj_tujuan?: string
-  pemakai_asal?: string
-  pemakai_tujuan?: string
-}
-
 interface Asset {
   id: number
   kode_asset: string
@@ -93,6 +70,9 @@ export default function MutasiAsetPage() {
   })
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
+
+  const [tableSearch, setTableSearch] = useState("")
+  const [reportOpen, setReportOpen] = useState(false)
 
   // Modal state
   const [modalOpen, setModalOpen]   = useState(false)
@@ -270,15 +250,18 @@ export default function MutasiAsetPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-900)" }}>Mutasi Aset</h1>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
             Perpindahan lokasi / kepemilikan aset — setiap mutasi otomatis memperbarui data aset
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={refetch}><RefreshCw className="h-3.5 w-3.5" /></Button>
+          <Button variant="outline" size="sm" disabled={loading || !data} onClick={() => setReportOpen(true)}>
+            <FileText className="h-3.5 w-3.5" /> Cetak Rekapan
+          </Button>
           {canManageData && <Button size="sm" onClick={openAdd}><Plus className="h-3.5 w-3.5 mr-1.5" />Buat Mutasi</Button>}
         </div>
       </div>
@@ -287,17 +270,18 @@ export default function MutasiAsetPage() {
       <div className="flex items-start gap-3 rounded-xl p-4" style={{ background: "var(--primary-light)", border: "1px solid var(--primary-mid)" }}>
         <Info className="h-4 w-4 mt-0.5 shrink-0" style={{ color: "var(--primary)" }} />
         <p className="text-xs" style={{ color: "var(--text-700)" }}>
-          <strong>Alur Mutasi Aset:</strong> Pilih aset → sistem otomatis mencatat kondisi aset saat ini sebagai data "Sebelum Mutasi" → isi data tujuan "Sesudah Mutasi" → setelah disimpan, <strong>data aset akan diperbarui</strong> sesuai lokasi & kepemilikan baru.
+          <strong>Alur Mutasi Aset:</strong> Pilih aset → sistem otomatis mencatat kondisi aset saat ini sebagai data “Sebelum Mutasi” → isi data tujuan “Sesudah Mutasi” → setelah disimpan, <strong>data aset akan diperbarui</strong> sesuai lokasi & kepemilikan baru.
         </p>
       </div>
 
       {/* Table */}
       <DataTable
-        data={list as any}
-        columns={columns as any}
-        searchKeys={["nama_asset", "deskripsi", "ruangan_asal", "ruangan_tujuan"]}
+        data={list}
+        columns={columns}
+        searchKeys={mutasiSearchKeys}
+        onSearchChange={setTableSearch}
         loading={loading}
-        actions={(row: any) => (
+        actions={row => (
           <div className="flex items-center justify-center gap-1">
             <Button variant="ghost" size="icon" className="h-7 w-7" style={{ color: "var(--info)" }}
               onClick={() => { setSelected(row); setViewOpen(true) }}>
@@ -318,6 +302,10 @@ export default function MutasiAsetPage() {
           </div>
         )}
       />
+
+      {reportOpen && (
+        <MutasiReportModal rows={list} initialSearch={tableSearch} onClose={() => setReportOpen(false)} />
+      )}
 
       {/* ── Create / Edit Modal ────────────────────────────────── */}
       <Modal
