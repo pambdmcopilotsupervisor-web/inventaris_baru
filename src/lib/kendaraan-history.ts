@@ -16,13 +16,13 @@ function getStatus(tglAwal: Date, tglAkhir: Date): string {
   return "UNKNOWN"
 }
 
-export async function getKontrakRows(range: Range = {}) {
+export async function getKontrakRows(range: Range = {}, order: "tgl_akhir" | "id" = "tgl_akhir") {
   const contracts = await prisma.kontraks.findMany({
     where: {
       ...(range.lte && { tgl_awal: { lte: range.lte } }),
       ...(range.gte && { tgl_akhir: { gte: range.gte } }),
     },
-    orderBy: [{ tgl_akhir: "desc" }, { id: "desc" }],
+    orderBy: order === "id" ? { id: "desc" } : [{ tgl_akhir: "desc" }, { id: "desc" }],
   })
   if (!contracts.length) return []
   const details = await prisma.kontrak_details.findMany({

@@ -35,17 +35,17 @@ type VehicleContractBilling = {
   latestEnd: Date | null
 }
 
-async function getContractBillingByVehicleIds(kendaraanIds: number[]): Promise<Map<number, VehicleContractBilling>> {
+async function getContractBillingByVehicleIds(kendaraanIds: number[], db: Prisma.TransactionClient): Promise<Map<number, VehicleContractBilling>> {
   const ids = uniqueVehicleIds(kendaraanIds)
   if (ids.length === 0) return new Map()
 
-  const details = await prisma.kontrak_details.findMany({
+  const details = await db.kontrak_details.findMany({
     where: { data_r2r4_id: { in: ids } },
   })
   const kontrakIds = uniqueVehicleIds(details.map((detail) => detail.kontrak_id))
   if (kontrakIds.length === 0) return new Map()
 
-  const kontraks = await prisma.kontraks.findMany({
+  const kontraks = await db.kontraks.findMany({
     where: { id: { in: kontrakIds.map((id) => BigInt(id)) } },
     select: { id: true, tgl_awal: true, tgl_akhir: true },
   })
@@ -93,9 +93,11 @@ export function applyManualStopTagihanStatus(
 
 type SyncRunningContractBillingOptions = {
   includeHabisKontrak?: boolean
+  tx?: Prisma.TransactionClient
 }
 
 export async function syncRunningContractBilling(kendaraanIds?: number[], options: SyncRunningContractBillingOptions = {}) {
+  const db = options.tx ?? prisma
   const syncedStatuses = options.includeHabisKontrak
     ? [STATUS_SEWA_KONTRAK_BERJALAN, STATUS_HABIS_KONTRAK]
     : [STATUS_SEWA_KONTRAK_BERJALAN]
@@ -103,14 +105,14 @@ export async function syncRunningContractBilling(kendaraanIds?: number[], option
     ? { id: { in: uniqueVehicleIds(kendaraanIds).map((id) => BigInt(id)) }, stat: { in: syncedStatuses } }
     : { stat: { in: syncedStatuses } }
 
-  const runningVehicles = await prisma.data_r2r4s.findMany({
+  const runningVehicles = await db.data_r2r4s.findMany({
     where,
     select: { id: true, stat: true, tgl_stop_tagihan: true },
   })
   const runningIds = runningVehicles.map((vehicle) => Number(vehicle.id))
   if (runningIds.length === 0) return
 
-  const billingByVehicle = await getContractBillingByVehicleIds(runningIds)
+  const billingByVehicle = await getContractBillingByVehicleIds(runningIds, db)
 
   const updates: Promise<unknown>[] = []
 
@@ -140,7 +142,7 @@ export async function syncRunningContractBilling(kendaraanIds?: number[], option
       data.stat = nextStatus
     }
 
-    const update = prisma.data_r2r4s.update({
+    const update = db.data_r2r4s.update({
       where: { id: BigInt(id) },
       data,
     })

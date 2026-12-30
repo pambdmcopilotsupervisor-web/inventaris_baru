@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireSession } from "@/lib/auth"
 import { prisma, serialize } from "@/lib/prisma"
 import { canCreateOrEditTransaksi, getTransaksiActionError } from "@/lib/transaksi-role"
-import { uploadKontrakPdf } from "@/lib/kontrak-file"
+import { uploadKontrakPdf, validateKontrakPdf } from "@/lib/kontrak-file"
 import { getKontrakRows } from "@/lib/kendaraan-history"
 import { contractStatuses } from "@/lib/aset-recap-filters"
 import { syncRunningContractBilling } from "@/lib/kendaraan-rental-status"
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
 
     await syncRunningContractBilling()
 
-    const rows = await getKontrakRows()
+    const rows = await getKontrakRows({}, "id")
     const status = contractStatuses[statusFilter]
     const filtered = status ? rows.filter(row => row.status === status) : rows
     return NextResponse.json(serialize(filtered))
@@ -102,27 +102,44 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Field wajib tidak lengkap" }, { status: 400 })
     }
 
-    const storedFile = file ? await uploadKontrakPdf(file) : (fileValue ?? null)
-
-    // Buat kontrak
-    const kontrak = await prisma.kontraks.create({
-      data: { no_kontrak, judul, tgl_awal: new Date(tgl_awal), tgl_akhir: new Date(tgl_akhir), file: storedFile },
-    })
-
-    // Buat kontrak details (kendaraan terkait)
-    if (kendaraan_ids && Array.isArray(kendaraan_ids) && kendaraan_ids.length > 0) {
-      await prisma.kontrak_details.createMany({
-        data: kendaraan_ids.filter(Boolean).map((kid: number) => ({
-          kontrak_id:   Number(kontrak.id),
-          data_r2r4_id: Number(kid),
-        })),
-      })
-      await syncRunningContractBilling(kendaraan_ids, { includeHabisKontrak: true })
+    if ((no_kontrak?.length ?? 0) > 50 || judul.length > 250) {
+      return NextResponse.json({ error: "Nomor kontrak maksimal 50 karakter dan judul maksimal 250 karakter." }, { status: 400 })
     }
+
+    let storedFile = fileValue ?? null
+    if (file) {
+      const error = validateKontrakPdf(file)
+      if (error) return NextResponse.json({ error }, { status: 400 })
+      try {
+        storedFile = await uploadKontrakPdf(file)
+      } catch (err) {
+        console.error("Gagal mengunggah PDF kontrak", err)
+        return NextResponse.json({ error: "PDF gagal diunggah. Kontrak belum tersimpan. Coba lagi atau simpan tanpa PDF." }, { status: 502 })
+      }
+    }
+
+    const kontrak = await prisma.$transaction(async (tx) => {
+      const now = new Date()
+      const created = await tx.kontraks.create({
+        data: {
+          no_kontrak, judul, tgl_awal: new Date(tgl_awal), tgl_akhir: new Date(tgl_akhir),
+          file: storedFile, created_at: now, updated_at: now,
+        },
+      })
+      if (kendaraan_ids.length) {
+        await tx.kontrak_details.createMany({
+          data: kendaraan_ids.map((id) => ({
+            kontrak_id: Number(created.id), data_r2r4_id: id, created_at: now, updated_at: now,
+          })),
+        })
+        await syncRunningContractBilling(kendaraan_ids, { includeHabisKontrak: true, tx })
+      }
+      return created
+    })
 
     return NextResponse.json(serialize(kontrak), { status: 201 })
   } catch (err) {
     console.error(err)
-    return NextResponse.json({ error: err instanceof Error ? err.message : "Gagal menyimpan kontrak" }, { status: 500 })
+    return NextResponse.json({ error: "Gagal menyimpan kontrak dan data kendaraan. Silakan coba lagi." }, { status: 500 })
   }
 }

@@ -57,10 +57,12 @@ function StatusBadge({ status }: { status: string }) {
 /* ── Main Page ──────────────────────────────────────────────────── */
 export default function KontrakPage() {
   const { user } = useAuth()
-  const { data, loading, refetch } = useApi<Kontrak[]>("/api/kontrak")
+  const { data, loading, error: listError, refetch } = useApi<Kontrak[]>("/api/kontrak")
   const { data: allKendaraans }    = useApi<Kendaraan[]>("/api/kendaraan")
   const list = data ?? []
   const [tableSearch, setTableSearch] = useState("")
+  const [lastCreatedId, setLastCreatedId] = useState<number>()
+  const [saveMessage, setSaveMessage] = useState("")
   const canManageData = canCreateOrEditTransaksi(user?.role)
   const canDeleteData = canDeleteTransaksi(user?.role)
 
@@ -100,6 +102,7 @@ export default function KontrakPage() {
 
   const openAdd = () => {
     if (!canManageData) return
+    setSaveMessage("")
     setEditMode(false); setSelected(null); setErrors({})
     setForm({ no_kontrak: "", judul: "", tgl_awal: "", tgl_akhir: "" })
     setPdfFile(null)
@@ -111,6 +114,7 @@ export default function KontrakPage() {
 
   const openEdit = (row: Kontrak) => {
     if (!canManageData) return
+    setSaveMessage("")
     setEditMode(true); setSelected(row); setErrors({})
     setForm({ no_kontrak: row.no_kontrak ?? "", judul: row.judul, tgl_awal: row.tgl_awal?.split("T")[0] ?? "", tgl_akhir: row.tgl_akhir?.split("T")[0] ?? "" })
     setPdfFile(null)
@@ -168,12 +172,16 @@ export default function KontrakPage() {
   const getKendaraanInfo = (id: number) => (allKendaraans ?? []).find(k => k.id === id)
 
   const handleSubmit = async () => {
-    if (!canManageData) return
+    if (!canManageData || saving) return
     const e: Record<string, string> = {}
-    if (!form.judul)    e.judul    = "Wajib diisi"
+    if (!form.judul.trim()) e.judul = "Wajib diisi"
     if (!form.tgl_awal) e.tgl_awal = "Wajib diisi"
     if (!form.tgl_akhir) e.tgl_akhir = "Wajib diisi"
-    setErrors(e); if (Object.keys(e).length) return
+    if (Object.keys(e).length) {
+      setErrors({ ...e, _: "Lengkapi judul dan tanggal kontrak." })
+      return
+    }
+    setErrors({})
 
     setSaving(true)
     try {
@@ -191,8 +199,26 @@ export default function KontrakPage() {
         method,
         body: formData,
       })
-      if (!res.ok) { const j = await res.json(); setErrors({ _: j.error ?? "Gagal" }); return }
-      setModalOpen(false); setPdfFile(null); setFileInputKey(v => v + 1); refetch()
+      const result = await res.json().catch(() => null)
+      if (!res.ok || !result?.id) {
+        const message = res.status === 413
+          ? "Server menolak ukuran PDF. Kecilkan file atau simpan tanpa PDF."
+          : result?.error ?? "Penyimpanan belum dapat dikonfirmasi. Periksa daftar kontrak sebelum mencoba lagi."
+        setErrors({ _: message })
+        return
+      }
+      if (!editMode) {
+        setStatusFilter("")
+        setTableSearch("")
+        setLastCreatedId(result.id)
+      }
+      setSaveMessage(`Kontrak “${result.no_kontrak || result.judul}” berhasil disimpan.`)
+      setModalOpen(false)
+      setPdfFile(null)
+      setFileInputKey(v => v + 1)
+      refetch()
+    } catch {
+      setErrors({ _: "Koneksi terputus. Periksa daftar kontrak sebelum mencoba lagi." })
     } finally { setSaving(false) }
   }
 
@@ -275,6 +301,19 @@ export default function KontrakPage() {
         </div>
       </div>
 
+      {saveMessage && (
+        <div role="status" className="flex items-center justify-between gap-2 rounded-lg px-4 py-2 text-sm break-words"
+          style={{ background: "var(--surface)", color: "var(--success)" }}>
+          <span className="min-w-0">{saveMessage}</span>
+          <Button variant="ghost" size="icon" aria-label="Tutup pesan" onClick={() => setSaveMessage("")}><X className="h-4 w-4" /></Button>
+        </div>
+      )}
+      {listError && (
+        <p role="alert" className="text-sm" style={{ color: "var(--danger)" }}>
+          Daftar kontrak gagal dimuat. <button className="underline" onClick={refetch}>Muat ulang daftar</button>
+        </p>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {statsData.map(s => (
@@ -308,6 +347,7 @@ export default function KontrakPage() {
 
       {/* Table */}
       <DataTable<Kontrak>
+        key={lastCreatedId}
         data={filteredList} columns={columns}
         searchKeys={recapOptions["kontrak"].searchKeys} onSearchChange={setTableSearch} loading={loading}
         emptyMessage="Tidak ada kontrak"
@@ -324,18 +364,20 @@ export default function KontrakPage() {
       />
 
       {/* ── Create / Edit Modal ────────────────────────────────── */}
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} size="lg"
+      <Modal open={modalOpen} onClose={() => { if (!saving) setModalOpen(false) }} size="lg"
         title={editMode ? "Edit Kontrak" : "Tambah Kontrak Baru"}
-        footer={<><Button variant="outline" onClick={() => setModalOpen(false)}>Batal</Button>{canManageData && <Button onClick={handleSubmit} disabled={saving}>{saving ? "Menyimpan..." : "Simpan"}</Button>}</>}
+        footer={<>
+          {errors._ && <p role="alert" className="mr-auto text-sm" style={{ color: "var(--danger)" }}>{errors._}</p>}
+          <Button variant="outline" disabled={saving} onClick={() => setModalOpen(false)}>Batal</Button>
+          {canManageData && <Button onClick={handleSubmit} disabled={saving}>{saving ? "Menyimpan..." : "Simpan"}</Button>}
+        </>}
       >
         <div className="space-y-5">
-          {errors._ && <div className="rounded-lg px-4 py-3 text-sm" style={{ background: "var(--danger-bg)", color: "var(--danger)" }}>{errors._}</div>}
-
           {/* Nomor & Judul */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <TextField label="No. Kontrak" value={form.no_kontrak} onChange={e => setF("no_kontrak", e.target.value)} placeholder="Opsional" />
+            <TextField label="No. Kontrak" maxLength={50} value={form.no_kontrak} onChange={e => setF("no_kontrak", e.target.value)} placeholder="Opsional" />
             <div /> {/* spacer */}
-            <TextField label="Judul Kontrak" required error={errors.judul}
+            <TextField label="Judul Kontrak" maxLength={250} required error={errors.judul}
               value={form.judul} onChange={e => setF("judul", e.target.value)}
               className="md:col-span-2" />
           </div>
